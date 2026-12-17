@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>REX Coin Dash</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0%,#30205a 0%,#111020 42%,#070711 100%);color:#fff;font-family:system-ui,Arial;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.wrap{width:min(100%,520px);padding:14px;position:relative}.wrap:before{content:'';position:fixed;inset:0;pointer-events:none;background:linear-gradient(transparent 97%,rgba(180,120,255,.07) 100%),linear-gradient(90deg,transparent 97%,rgba(180,120,255,.06) 100%);background-size:34px 34px;mask-image:linear-gradient(to bottom,black,transparent 85%)}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+h1{font-size:22px;margin:0;color:#d9b8ff;letter-spacing:1px}.score{background:linear-gradient(135deg,#34204e,#17172d);border:1px solid #b57aff;border-radius:14px;padding:8px 12px;font-weight:700;box-shadow:0 0 18px #9c55ff44}
+canvas{display:block;width:100%;background:linear-gradient(145deg,#21183e,#111629 60%,#24143a);border:2px solid #a66bff;border-radius:22px;touch-action:manipulation;box-shadow:0 0 12px #9c55ff88,0 0 34px #6b35ba55,inset 0 0 24px #a66bff22}
+.hint{text-align:center;color:#c9c1db;font-size:14px;margin:10px 0}
+.controls{display:flex;gap:10px}.controls button,.start{flex:1;border:0;border-radius:14px;padding:14px;background:linear-gradient(135deg,#9d54ef,#5d45c9);color:white;font-weight:800;font-size:16px}.controls .mode{padding:10px 4px;font-size:13px;border:1px solid #b77aff;opacity:.72}.controls .mode.active{opacity:1;background:linear-gradient(135deg,#e0a2ff,#7542df);box-shadow:0 0 16px #a65cff88}
+.small{font-size:12px;color:#9f97b4;text-align:center;margin-top:10px}
+.coin-float{position:fixed;z-index:20;pointer-events:none;font-size:24px;font-weight:900;color:#ffd84d;text-shadow:0 0 12px #ffbd32;animation:coinFly .75s ease-out forwards}
+@keyframes coinFly{0%{opacity:0;transform:translateY(8px) scale(.65)}20%{opacity:1}100%{opacity:0;transform:translateY(-65px) scale(1.35)}}
+</style>
+</head>
+<body><main class="wrap">
+<div class="top"><h1>REX COIN DASH</h1><div class="score">⭐ <span id="score">0</span></div></div>
+<div class="controls" style="margin:0 0 10px"><button id="easy" class="mode">EASY</button><button id="normal" class="mode">NORMAL</button><button id="hard" class="mode">HARD</button></div>
+<div class="top" style="margin:0 2px 10px;gap:6px;flex-wrap:wrap"><div class="score">🏆 BEST: <span id="best">0</span></div><div class="score">🪙 COINS: <span id="wallet">0</span></div><div class="score">🎁 BADGES: <span id="rewards">0</span></div></div>
+<div class="controls" style="margin:0 0 10px"><button id="shopBtn" class="mode">🛍️ CHARACTER SHOP</button><button id="achBtn" class="mode">🏅 ACHIEVEMENTS</button></div>
+<div id="extraPanel" style="display:none;background:#1d1632;border:1px solid #a66bff;border-radius:14px;padding:12px;margin:0 0 10px;color:#fff;font-size:14px"></div>
+<div id="powerStatus" class="score" style="margin:0 0 8px;text-align:center">🧲 Magnet: OFF　🛡️ Shield: OFF</div><canvas id="game" width="480" height="620" aria-label="Coin collecting game"></canvas>
+<button id="crashRestart" class="start" style="display:none;width:100%;margin:10px 0">↻ RESTART GAME</button>
+<p class="hint" id="hint">Choose a level, then tap START. Collect coins and avoid blocks!</p>
+<button id="startBtn" class="start" style="width:100%;margin:0 0 10px">▶ START GAME</button>
+<div class="controls" id="tutorialControls" style="display:none"><button id="left">◀ LEFT</button><button id="right">RIGHT ▶</button></div>
+<div id="tutorialPanel" style="display:none;background:linear-gradient(135deg,#261842,#17152d);border:1px solid #b77aff;border-radius:16px;padding:14px;margin:10px 0;text-align:center;box-shadow:0 0 18px #9c55ff55">
+ <b style="font-size:18px;color:#e5c7ff">🎮 QUICK TUTORIAL</b>
+ <p style="margin:8px 0;color:#eee">LEFT aur RIGHT buttons se character ko move karna seekho.</p>
+ <p style="margin:8px 0;color:#cfc4e5;font-size:13px">Ye buttons sirf is pehli tutorial screen par dikhaye jayenge. Baad mein game screen ke left/right side par tap karke move karna.</p>
+ <button id="tutorialDone" class="start" style="width:100%;margin-top:6px">GOT IT — START GAME ▶</button>
+</div>
+<p class="small">🧲 Magnet pulls nearby coins • 🛡️ Shield blocks one pink hit. Rewards are game points only, not cash or prizes.</p>
+</main>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d'),scoreEl=document.getElementById('score'),hint=document.getElementById('hint');
+let player,items,score,over,started,frame,keys={left:false,right:false};let magnetTimer=0,shieldTimer=0;let bonusActive=false,bonusSpawned=false,lastSpeedMilestone=0;let audioCtx=null;let difficulty='normal',fallSpeed=3.2,spawnRate=42,best=Number(localStorage.getItem('rexBest')||0),rewardCount=Number(localStorage.getItem('rexRewards')||0);
+let wallet=Number(localStorage.getItem('rexWallet')||0),totalCoins=Number(localStorage.getItem('rexTotalCoins')||0),selectedHero=localStorage.getItem('rexHero')||'fox';
+let owned=JSON.parse(localStorage.getItem('rexOwned')||'["fox"]');
+const heroes={fox:{name:'Neon Fox',emoji:'🦊',price:0},robot:{name:'Robo Rex',emoji:'🤖',price:0},ninja:{name:'Shadow Ninja',emoji:'🥷',price:90},alien:{name:'Space Alien',emoji:'👽',price:160}};
+function sound(kind){
+ try{
+  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state==='suspended')audioCtx.resume();
+  const now=audioCtx.currentTime,osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+  const notes={coin:[740,1040],power:[520,880,1180],hit:[190,90],start:[440,660]};
+  const seq=notes[kind]||[500];osc.type=kind==='hit'?'sawtooth':'sine';
+  osc.frequency.setValueAtTime(seq[0],now);
+  seq.slice(1).forEach((f,i)=>osc.frequency.setValueAtTime(f,now+.08*(i+1)));
+  gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.12,now+.015);
+  gain.gain.exponentialRampToValueAtTime(.0001,now+.22);
+  osc.connect(gain);gain.connect(audioCtx.destination);osc.start(now);osc.stop(now+.24);
+ }catch(e){}
+}
+function updatePowerStatus(){
+ const m=magnetTimer>0?'ON '+Math.ceil(magnetTimer/60)+'s':'OFF';
+ const sh=shieldTimer>0?'ON '+Math.ceil(shieldTimer/60)+'s':'OFF';
+ document.getElementById('powerStatus').textContent='🧲 Magnet: '+m+'　🛡️ Shield: '+sh;
+}
+function saveGame(){localStorage.setItem('rexWallet',wallet);localStorage.setItem('rexTotalCoins',totalCoins);localStorage.setItem('rexHero',selectedHero);localStorage.setItem('rexOwned',JSON.stringify(owned))}
+function updateHud(){document.getElementById('wallet').textContent=wallet;document.getElementById('best').textContent=best;document.getElementById('rewards').textContent=rewardCount}
+updateHud();
+function setDifficulty(level){difficulty=level;fallSpeed=level==='easy'?2.4:level==='hard'?5.2:3.5;spawnRate=level==='easy'?52:level==='hard'?27:40;document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('active',b.id===level));hint.textContent=level.toUpperCase()+' MODE • Collect coins, avoid neon blocks!'}
+function floatCoin(x,y,label='+1 🪙'){
+ const r=c.getBoundingClientRect(),sx=r.left+x/480*r.width,sy=r.top+y/620*r.height;
+ const el=document.createElement('div');el.className='coin-float';el.textContent=label;el.style.left=sx+'px';el.style.top=sy+'px';document.body.appendChild(el);setTimeout(()=>el.remove(),800);
+}
+function startBonusRain(){
+ bonusActive=true;bonusSpawned=true;
+ for(let n=0;n<20;n++){const x=28+Math.random()*424;items.push({x,y:-30-Math.random()*500,r:12,type:'coin',coin:true,s:fallSpeed+Math.random()*1.2,bonus:true});}
+ hint.textContent='🎉 BONUS RAIN! 20 extra coins are falling — collect as many as you can!';
+}
+function reset(){document.getElementById('crashRestart').style.display='none';document.getElementById('startBtn').style.display='none';magnetTimer=0;shieldTimer=0;bonusActive=false;bonusSpawned=false;lastSpeedMilestone=0;updatePowerStatus();sound('start');player={x:220,y:540,w:42,h:42,speed:difficulty==='easy'?5.2:difficulty==='hard'?7.8:6.4};items=[];score=0;over=false;started=true;frame=0;scoreEl.textContent=0;hint.textContent='Collect coins • 🧲 magnet pulls coins • 🛡️ shield blocks one hit!';}
+function item(){
+ let roll=Math.random(),type=roll<.035?'magnet':roll<.07?'shield':roll<.72?'coin':'obstacle';
+ items.push({x:28+Math.random()*424,y:-30,r:type==='coin'?12:type==='obstacle'?17:16,type,coin:type==='coin',s:fallSpeed+Math.random()*(difficulty==='hard'?2.4:1.2)});
+}
+function rounded(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
+function draw(){
+ ctx.clearRect(0,0,480,620);
+ // layered midnight-purple arena
+ const bg=ctx.createLinearGradient(0,0,480,620);bg.addColorStop(0,'#24183f');bg.addColorStop(.55,'#12172d');bg.addColorStop(1,'#25143b');ctx.fillStyle=bg;ctx.fillRect(0,0,480,620);
+ // subtle neon grid
+ ctx.strokeStyle='rgba(174,120,255,.12)';ctx.lineWidth=1;
+ for(let x=20;x<480;x+=40){ctx.beginPath();ctx.moveTo(x,45);ctx.lineTo(x,620);ctx.stroke()}
+ for(let y=70;y<620;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(480,y);ctx.stroke()}
+ // drifting stars
+ for(let i=0;i<42;i++){let x=(i*73)%480,y=(i*131+frame*.35)%620;ctx.fillStyle=i%3===0?'#d7b7ff':'#7962ad';ctx.globalAlpha=.45+(i%4)*.12;ctx.beginPath();ctx.arc(x,y,i%4===0?2:1.2,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+ rounded(10,10,460,600,18,'rgba(16,12,34,.22)');
+ // arena frame glow
+ ctx.strokeStyle='rgba(197,145,255,.38)';ctx.lineWidth=2;ctx.strokeRect(15,15,450,590);
+ ctx.fillStyle='#a993d8';ctx.font='14px system-ui';ctx.fillText('REX CUT ARCADE',22,38);
+ if(!started){ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold 30px system-ui';ctx.shadowColor='#bd7bff';ctx.shadowBlur=16;ctx.fillText('REX COIN DASH',240,220);ctx.shadowBlur=0;ctx.font='46px system-ui';ctx.fillText('🦊',240,300);ctx.font='17px system-ui';ctx.fillStyle='#e5d2ff';ctx.fillText('Choose EASY / NORMAL / HARD above',240,355);ctx.fillText('Tap here to start',240,390);ctx.font='14px system-ui';ctx.fillStyle='#ffd86b';ctx.fillText('10 coins = 1 in-game star reward',240,430);ctx.textAlign='left';return}
+ // selected hero character
+ ctx.save();ctx.shadowColor='#bb70ff';ctx.shadowBlur=18;ctx.fillStyle='rgba(166,77,255,.22)';ctx.beginPath();ctx.arc(player.x+21,player.y+21,25,0,Math.PI*2);ctx.fill();ctx.restore();
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='36px system-ui';ctx.shadowColor='#d7a4ff';ctx.shadowBlur=14;ctx.fillText(heroes[selectedHero].emoji,player.x+21,player.y+22);ctx.shadowBlur=0;ctx.textAlign='left';ctx.textBaseline='alphabetic';
+ for(const it of items){if(it.type==='magnet'||it.type==='shield'){
+ ctx.save();ctx.shadowColor=it.type==='magnet'?'#53e6ff':'#7cffb2';ctx.shadowBlur=22;
+ ctx.fillStyle=it.type==='magnet'?'#1b9db8':'#168b58';ctx.beginPath();ctx.arc(it.x,it.y,it.r,0,Math.PI*2);ctx.fill();
+ ctx.lineWidth=3;ctx.strokeStyle='#ffffff';ctx.stroke();ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.font='bold 21px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(it.type==='magnet'?'M':'S',it.x,it.y+1);ctx.restore();ctx.textAlign='left';ctx.textBaseline='alphabetic';
+ }else if(it.coin){ctx.save();ctx.shadowColor='#ffd64d';ctx.shadowBlur=18;const cg=ctx.createRadialGradient(it.x-4,it.y-5,2,it.x,it.y,it.r);cg.addColorStop(0,'#fff4b0');cg.addColorStop(.45,'#ffd84d');cg.addColorStop(1,'#c77b16');ctx.fillStyle=cg;ctx.beginPath();ctx.arc(it.x,it.y,it.r,0,Math.PI*2);ctx.fill();ctx.restore();ctx.strokeStyle='#fff0a0';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#80500a';ctx.font='bold 13px system-ui';ctx.fillText('$',it.x-4,it.y+5)}else{ctx.save();ctx.shadowColor='#ff477e';ctx.shadowBlur=16;const og=ctx.createLinearGradient(it.x-it.r,it.y-it.r,it.x+it.r,it.y+it.r);og.addColorStop(0,'#ff9ab7');og.addColorStop(.5,'#ff477e');og.addColorStop(1,'#9d235e');rounded(it.x-it.r,it.y-it.r,it.r*2,it.r*2,7,og);ctx.restore();ctx.strokeStyle='#ffc0d3';ctx.lineWidth=2;ctx.strokeRect(it.x-it.r+4,it.y-it.r+4,it.r*2-8,it.r*2-8)}}
+ if(magnetTimer>0||shieldTimer>0){ctx.save();ctx.strokeStyle=magnetTimer>0?'rgba(83,230,255,.85)':'rgba(124,255,178,.9)';ctx.lineWidth=5;ctx.shadowColor=ctx.strokeStyle;ctx.shadowBlur=18;ctx.beginPath();ctx.arc(player.x+21,player.y+21,31,0,Math.PI*2);ctx.stroke();ctx.restore()}
+ if(over){ctx.fillStyle='rgba(5,4,15,.78)';ctx.fillRect(10,10,460,600);ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 30px system-ui';ctx.fillText('GAME OVER',240,270);ctx.font='20px system-ui';ctx.fillText('This run: '+score+' coins',240,310);ctx.font='16px system-ui';ctx.fillText('Wallet total: '+wallet+' coins',240,340);ctx.fillText('Use RESTART GAME below',240,372);ctx.textAlign='left'}
+}
+function tick(){
+ if(!started){draw();requestAnimationFrame(tick);return}
+ if(!over){
+  frame++;if(!bonusActive&&frame%spawnRate===0)item();if(magnetTimer>0)magnetTimer--;if(shieldTimer>0)shieldTimer--;updatePowerStatus();
+  if(keys.left)player.x-=player.speed;if(keys.right)player.x+=player.speed;
+  player.x=Math.max(14,Math.min(426,player.x));
+  for(let i=items.length-1;i>=0;i--){let a=items[i];a.y+=a.s;
+   if(magnetTimer>0&&a.coin&&Math.abs(a.y-(player.y+20))<190){a.x+=(player.x+21-a.x)*.045;a.y+=(player.y+20-a.y)*.025;}
+   let hit=player.x<a.x+a.r&&player.x+player.w>a.x-a.r&&player.y<a.y+a.r&&player.y+player.h>a.y-a.r;
+   if(hit){if(a.type==='magnet'){magnetTimer=600;items.splice(i,1);sound('power');hint.textContent='🧲 MAGNET POWER! Coins pull towards you for 10 seconds!';updatePowerStatus()}
+ else if(a.type==='shield'){shieldTimer=600;items.splice(i,1);sound('power');hint.textContent='🛡️ SHIELD POWER! One pink hit protected for 10 seconds!';updatePowerStatus()}
+ else if(a.coin){sound('coin');floatCoin(a.x,a.y,a.bonus?'+BONUS 🪙':'+1 🪙');score++;wallet++;totalCoins++;localStorage.setItem('rexTotalCoins',totalCoins);saveGame();scoreEl.textContent=score;updateHud();items.splice(i,1);
+ if(totalCoins>=25&&!owned.includes('robot')){owned.push('robot');saveGame();hint.textContent='🏅 Achievement complete! Robo Rex unlocked!'}
+ if(score>best){best=score;localStorage.setItem('rexBest',best);document.getElementById('best').textContent=best}
+ if(score%10===0){rewardCount++;localStorage.setItem('rexRewards',rewardCount);updateHud();hint.textContent='🎉 Run achievement! +1 Star badge'}
+ if(score>0&&score%20===0&&score!==lastSpeedMilestone){lastSpeedMilestone=score;fallSpeed+=0.45;spawnRate=Math.max(16,spawnRate-2);hint.textContent='⚡ Speed increased! '+score+' coins collected!'}
+ if(score===100&&!bonusSpawned){startBonusRain();}
+ }else if(shieldTimer>0){shieldTimer=0;items.splice(i,1);sound('power');hint.textContent='🛡️ SHIELD SAVED YOU! The pink block was blocked.';updatePowerStatus()}
+ else{sound('hit');over=true;document.getElementById('crashRestart').style.display='block';hint.textContent='Pink box hit! Tap RESTART GAME to try again.'}}
+   else if(a.y>640)items.splice(i,1);
+  }
+  if(bonusActive&&!items.some(it=>it.bonus)){bonusActive=false;hint.textContent='Bonus round complete! Normal game continues.';}
+ }
+ draw();requestAnimationFrame(tick);
+}
+function press(dir,on){keys[dir]=on}
+[['left','left'],['right','right']].forEach(([id,dir])=>{let b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();press(dir,true)});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>press(dir,false)))});
+c.addEventListener('pointerdown',e=>{e.preventDefault();if(!started){reset();return}if(over)return;let r=c.getBoundingClientRect(),x=(e.clientX-r.left)*480/r.width;if(x<240)player.x-=55;else player.x+=55;player.x=Math.max(14,Math.min(426,player.x))});
+window.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true;if((e.key===' '||e.key==='Enter')&&(!started||over))reset()});
+window.addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false});
+function showPanel(kind){
+ const panel=document.getElementById('extraPanel');panel.style.display='block';
+ if(kind==='shop'){
+  panel.innerHTML='<b>🛍️ CHARACTER SHOP</b><p>Coins: 🪙 '+wallet+'</p>'+Object.keys(heroes).map(id=>{let h=heroes[id],has=owned.includes(id),active=selectedHero===id;let action=has?(active?'Selected':'Select'):(id==='robot'?'Achievement unlock':'Buy for '+h.price+' coins');return '<div style="display:flex;align-items:center;gap:9px;margin:9px 0;padding:8px;background:#2b2045;border-radius:10px"><span style="font-size:27px">'+h.emoji+'</span><span style="flex:1"><b>'+h.name+'</b><br><small>'+(id==='robot'?'Unlock: collect 25 lifetime coins':h.price===0?'Free starter hero':h.price+' coins')+'</small></span><button data-hero="'+id+'" style="border:0;border-radius:9px;padding:8px;background:#8750d8;color:white;font-weight:bold" '+(id==='robot'&&!has?'disabled':'')+'>'+action+'</button></div>'}).join('');
+  panel.querySelectorAll('[data-hero]').forEach(b=>b.addEventListener('click',()=>{let id=b.dataset.hero;if(owned.includes(id)){selectedHero=id;saveGame();showPanel('shop');hint.textContent=heroes[id].name+' selected!'}else if(heroes[id].price>0&&wallet>=heroes[id].price){wallet-=heroes[id].price;owned.push(id);selectedHero=id;saveGame();updateHud();showPanel('shop');hint.textContent=heroes[id].name+' purchased and selected!'}else{hint.textContent='Not enough coins yet. Keep collecting!'}}));
+ }else{
+  panel.innerHTML='<b>🏅 ACHIEVEMENTS</b><p>'+(totalCoins>=25?'✅':'🔒')+' Coin Collector: collect 25 coins total — '+Math.min(totalCoins,25)+'/25</p><p>'+(rewardCount>=1?'✅':'🔒')+' First Star: collect 10 coins in one run — '+rewardCount+' badges earned</p><p>🪙 Coins collected across games: '+totalCoins+'</p><small>Progress is saved on this device.</small>';
+ }
+}
+document.getElementById('shopBtn').addEventListener('click',()=>showPanel('shop'));
+document.getElementById('achBtn').addEventListener('click',()=>showPanel('ach'));
+const tutorialSeen=localStorage.getItem('rexTutorialDone')==='yes';
+const tutorialPanel=document.getElementById('tutorialPanel');
+const tutorialControls=document.getElementById('tutorialControls');
+if(!tutorialSeen){tutorialPanel.style.display='block';tutorialControls.style.display='flex';document.getElementById('startBtn').style.display='none';hint.textContent='Pehle controls ka chhota sa tutorial dekho.';}
+document.getElementById('tutorialDone').addEventListener('click',()=>{localStorage.setItem('rexTutorialDone','yes');tutorialPanel.style.display='none';tutorialControls.style.display='none';document.getElementById('startBtn').style.display='block';hint.textContent='Tutorial complete! Ab game start karo.';});
+document.getElementById('startBtn').addEventListener('click',reset);document.getElementById('crashRestart').addEventListener('click',reset);document.getElementById('easy').addEventListener('click',()=>{setDifficulty('easy');if(started)reset()});document.getElementById('normal').addEventListener('click',()=>{setDifficulty('normal');if(started)reset()});document.getElementById('hard').addEventListener('click',()=>{setDifficulty('hard');if(started)reset()});setDifficulty('normal');started=false;draw();requestAnimationFrame(tick);
+</script></body></html>
